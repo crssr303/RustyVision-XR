@@ -18,9 +18,6 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Rust & Android Target
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -33,7 +30,7 @@ jobs:
         working-directory: rust-core
         run: cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
 
-      - name: Setup Gradle & Build Debug APK
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
