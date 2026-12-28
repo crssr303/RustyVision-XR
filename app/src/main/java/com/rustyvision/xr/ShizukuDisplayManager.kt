@@ -1,10 +1,12 @@
 package com.rustyvision.xr
 
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.view.Surface
 import rikka.shizuku.Shizuku
 
@@ -54,12 +56,15 @@ class ShizukuDisplayManager(private val context: Context) {
     }
 
     fun launchAppOnVirtualDisplay(pkg: String) {
-        if (displayId <= 0 || !isShizukuReady()) return
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return
-        val comp = launchIntent.component?.flattenToShortString() ?: return
+        if (displayId <= 0 || pkg.isBlank()) return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        } ?: return
         try {
-            val proc = Shizuku.newProcess(arrayOf("sh", "-c", "am start --display $displayId -n $comp"), null, null)
-            proc.waitFor()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val opts = ActivityOptions.makeBasic().setLaunchDisplayId(displayId)
+                context.startActivity(launchIntent, opts.toBundle())
+            }
         } catch (_: Exception) {}
     }
 
