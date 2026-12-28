@@ -25,7 +25,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Shizuku Binder Provider -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
