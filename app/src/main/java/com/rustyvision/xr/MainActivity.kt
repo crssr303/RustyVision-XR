@@ -46,7 +46,7 @@ fun RustyVisionApp(cam: XrCameraController, shizuku: ShizukuDisplayManager) {
     val act = LocalContext.current as? Activity
     var inVr by remember { mutableStateOf(false) }
     var camOn by remember { mutableStateOf(true) }
-    var wide by remember { mutableStateOf(true) }
+    var camIdx by remember { mutableIntStateOf(0) }
     var orient by remember { mutableIntStateOf(1) }
     var ipd by remember { mutableFloatStateOf(62f) }
     var dock by remember { mutableStateOf(true) }
@@ -59,21 +59,22 @@ fun RustyVisionApp(cam: XrCameraController, shizuku: ShizukuDisplayManager) {
 
     if (!inVr) {
         PortraitHome(camOn, { camOn = it; cam.toggleCameraPower(it) },
-            wide, { wide = it; cam.switchLens(it) }, orient, { orient = it; RustBridge.setOrientation(it) },
+            cam.backCameras, camIdx, { camIdx = it; cam.selectCamera(it) },
+            orient, { orient = it; RustBridge.setOrientation(it) },
             ipd, { ipd = it }, shizuku.isShizukuReady(), { shizuku.requestShizukuPermission() },
-            apps, selectedPkg, { pkg -> selectedPkg = pkg; inVr = true }, { inVr = true })
+            apps, { pkg -> selectedPkg = pkg; inVr = true }, { inVr = true })
     } else {
         StereoXrStage(cam, shizuku, selectedPkg, camOn, { camOn = !camOn; cam.toggleCameraPower(camOn) },
-            wide, { wide = !wide; cam.switchLens(wide) }, orient,
+            camIdx, { cam.cycleNextCamera(); camIdx = cam.selectedIndex }, orient,
             { orient = (orient + 1) % 3; RustBridge.setOrientation(orient) }, ipd, dock, { dock = !dock }, { inVr = false })
     }
 }
 @Composable
 fun PortraitHome(
-    camOn: Boolean, onCam: (Boolean) -> Unit, wide: Boolean, onWide: (Boolean) -> Unit,
-    orient: Int, onOrient: (Int) -> Unit, ipd: Float, onIpd: (Float) -> Unit,
-    shizukuOk: Boolean, onShizuku: () -> Unit, apps: List<InstalledAppInfo>,
-    selectedPkg: String?, onLaunchApp: (String) -> Unit, onStart: () -> Unit
+    camOn: Boolean, onCam: (Boolean) -> Unit, cameras: List<BackCameraInfo>,
+    camIdx: Int, onCamSelect: (Int) -> Unit, orient: Int, onOrient: (Int) -> Unit,
+    ipd: Float, onIpd: (Float) -> Unit, shizukuOk: Boolean, onShizuku: () -> Unit,
+    apps: List<InstalledAppInfo>, onLaunchApp: (String) -> Unit, onStart: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().background(Color(0xFF090B10)).verticalScroll(rememberScrollState()).padding(18.dp),
@@ -94,9 +95,11 @@ fun PortraitHome(
                     Text("Camera Passthrough", color = Color.White)
                     Switch(checked = camOn, onCheckedChange = onCam)
                 }
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("0.5x Ultra-Wide Lens", color = Color.White)
-                    Switch(checked = wide, onCheckedChange = onWide)
+                Text("Select Rear Camera Lens:", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    cameras.forEachIndexed { i, info ->
+                        FilterChip(selected = camIdx == i, onClick = { onCamSelect(i) }, label = { Text(info.label, fontSize = 11.sp) })
+                    }
                 }
                 Text("Lens IPD: ${ipd.toInt()} mm", color = Color.White)
                 Slider(value = ipd, onValueChange = onIpd, valueRange = 55f..75f)
