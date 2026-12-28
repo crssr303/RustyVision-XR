@@ -19,11 +19,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.core.content.ContextCompat
+
 class MainActivity : ComponentActivity() {
     private lateinit var camCtrl: XrCameraController
     private lateinit var shizuku: ShizukuDisplayManager
@@ -45,63 +45,83 @@ class MainActivity : ComponentActivity() {
 fun RustyVisionApp(cam: XrCameraController, shizuku: ShizukuDisplayManager) {
     val act = LocalContext.current as? Activity
     var inVr by remember { mutableStateOf(false) }
-    var hindi by remember { mutableStateOf(false) }
     var camOn by remember { mutableStateOf(true) }
     var wide by remember { mutableStateOf(true) }
     var orient by remember { mutableIntStateOf(1) }
     var ipd by remember { mutableFloatStateOf(62f) }
     var dock by remember { mutableStateOf(true) }
+    var selectedPkg by remember { mutableStateOf<String?>(null) }
+    val apps = remember { shizuku.getLaunchableApps() }
 
     LaunchedEffect(inVr) {
         act?.requestedOrientation = if (inVr) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     if (!inVr) {
-        PortraitHome(hindi, { hindi = !hindi }, camOn, { camOn = it; cam.toggleCameraPower(it) },
+        PortraitHome(camOn, { camOn = it; cam.toggleCameraPower(it) },
             wide, { wide = it; cam.switchLens(it) }, orient, { orient = it; RustBridge.setOrientation(it) },
-            ipd, { ipd = it }, shizuku.isShizukuReady(), { shizuku.requestShizukuPermission() }, { inVr = true })
+            ipd, { ipd = it }, shizuku.isShizukuReady(), { shizuku.requestShizukuPermission() },
+            apps, selectedPkg, { pkg -> selectedPkg = pkg; inVr = true }, { inVr = true })
     } else {
-        StereoXrStage(cam, camOn, { camOn = !camOn; cam.toggleCameraPower(camOn) },
+        StereoXrStage(cam, shizuku, selectedPkg, camOn, { camOn = !camOn; cam.toggleCameraPower(camOn) },
             wide, { wide = !wide; cam.switchLens(wide) }, orient,
             { orient = (orient + 1) % 3; RustBridge.setOrientation(orient) }, ipd, dock, { dock = !dock }, { inVr = false })
     }
 }
 @Composable
 fun PortraitHome(
-    hindi: Boolean, onLang: () -> Unit, camOn: Boolean, onCam: (Boolean) -> Unit,
-    wide: Boolean, onWide: (Boolean) -> Unit, orient: Int, onOrient: (Int) -> Unit,
-    ipd: Float, onIpd: (Float) -> Unit, shizukuOk: Boolean, onShizuku: () -> Unit, onStart: () -> Unit
+    camOn: Boolean, onCam: (Boolean) -> Unit, wide: Boolean, onWide: (Boolean) -> Unit,
+    orient: Int, onOrient: (Int) -> Unit, ipd: Float, onIpd: (Float) -> Unit,
+    shizukuOk: Boolean, onShizuku: () -> Unit, apps: List<InstalledAppInfo>,
+    selectedPkg: String?, onLaunchApp: (String) -> Unit, onStart: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().background(Color(0xFF090B10)).verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text("RustyVision XR", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            FilledTonalButton(onClick = onLang, shape = CircleShape) { Text(if (hindi) "EN" else "हिंदी") }
+        Text("RustyVision XR", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Spatial Computing OS • Rust Engine", color = Color(0xFF38BDF8), fontSize = 13.sp)
+
+        Button(onClick = onStart, shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A84FF)), modifier = Modifier.fillMaxWidth().height(54.dp)) {
+            Icon(Icons.Rounded.ViewInAr, null, tint = Color.White)
+            Spacer(Modifier.width(8.dp))
+            Text("Enter Spatial XR", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        Button(onClick = onStart, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().height(54.dp)) {
-            Text(if (hindi) "VR Mode Shuru Karein" else "Start RustyVision XR", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        }
+
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14171F))) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text(if (hindi) "Camera Passthrough" else "Camera Passthrough", color = Color.White)
+                    Text("Camera Passthrough", color = Color.White)
                     Switch(checked = camOn, onCheckedChange = onCam)
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text(if (hindi) "0.5x Ultra-Wide Lens" else "0.5x Ultra-Wide Lens", color = Color.White)
+                    Text("0.5x Ultra-Wide Lens", color = Color.White)
                     Switch(checked = wide, onCheckedChange = onWide)
                 }
-                Text("IPD: ${ipd.toInt()} mm", color = Color.White)
+                Text("Lens IPD: ${ipd.toInt()} mm", color = Color.White)
                 Slider(value = ipd, onValueChange = onIpd, valueRange = 55f..75f)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("9:16", "16:9", "21:9").forEachIndexed { i, t ->
-                        FilterChip(selected = orient == i, onClick = { onOrient(i) }, label = { Text(t) })
+                    listOf("9:16 Portrait", "16:9 Cinema", "21:9 IMAX").forEachIndexed { i, t ->
+                        FilterChip(selected = orient == i, onClick = { onOrient(i) }, label = { Text(t, fontSize = 11.sp) })
                     }
                 }
                 OutlinedButton(onClick = onShizuku, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (shizukuOk) "Shizuku Ready ✓" else "Connect Shizuku", color = Color.White)
+                    Text(if (shizukuOk) "Shizuku Connected ✓" else "Connect Shizuku", color = Color.White)
+                }
+            }
+        }
+
+        Text("LAUNCH APP IN 3D SPACE", color = Color(0xFF94A3B8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14171F))) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                apps.take(15).forEach { app ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onLaunchApp(app.packageName) }.padding(10.dp),
+                        Arrangement.SpaceBetween, Alignment.CenterVertically
+                    ) {
+                        Text(app.name, color = Color.White, fontSize = 15.sp)
+                        Icon(Icons.Rounded.OpenInNew, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
