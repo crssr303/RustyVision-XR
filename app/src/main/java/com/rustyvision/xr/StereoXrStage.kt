@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 @Composable
 fun StereoXrStage(
     cam: XrCameraController, shizuku: ShizukuDisplayManager, initialPkg: String?,
-    camOn: Boolean, onCam: () -> Unit, wide: Boolean, onWide: () -> Unit,
+    camOn: Boolean, onCam: () -> Unit, camIdx: Int, onCycleCam: () -> Unit,
     orient: Int, onOrient: () -> Unit, ipdMm: Float,
     showDock: Boolean, onToggleDock: () -> Unit, onExit: () -> Unit
 ) {
@@ -31,7 +31,7 @@ fun StereoXrStage(
     var yaw by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(0f) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
-    var activeOverlay by remember { mutableIntStateOf(0) } // 0=None, 1=PhoneApps, 2=MoreMenu
+    var activeOverlay by remember { mutableIntStateOf(0) }
     var activeAppPkg by remember { mutableStateOf(initialPkg) }
     val apps = remember { shizuku.getLaunchableApps() }
 
@@ -63,7 +63,7 @@ fun StereoXrStage(
                     eyeShift, yaw, pitch, zoomScale, { zoomScale = (zoomScale + 0.15f).coerceAtMost(1.6f) },
                     { zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.7f) }, cam, shizuku, activeAppPkg,
                     { pkg -> activeAppPkg = pkg; activeOverlay = 0; shizuku.launchAppOnVirtualDisplay(pkg) },
-                    apps, activeOverlay, { activeOverlay = it }, camOn, onCam, wide, onWide,
+                    apps, activeOverlay, { activeOverlay = it }, camOn, onCam, camIdx, onCycleCam,
                     orient, onOrient, { yaw = 0f; pitch = 0f }, showDock, onToggleDock, onExit, isLeft
                 )
             }
@@ -76,11 +76,12 @@ fun VisionEyeViewport(
     cam: XrCameraController, shizuku: ShizukuDisplayManager, activePkg: String?,
     onSelectApp: (String) -> Unit, apps: List<InstalledAppInfo>,
     overlay: Int, setOverlay: (Int) -> Unit, camOn: Boolean, onCam: () -> Unit,
-    wide: Boolean, onWide: () -> Unit, orient: Int, onOrient: () -> Unit,
+    camIdx: Int, onCycleCam: () -> Unit, orient: Int, onOrient: () -> Unit,
     onReset: () -> Unit, dock: Boolean, onDock: () -> Unit, onExit: () -> Unit, left: Boolean
 ) {
     val w = (when (orient) { 0 -> 130.dp; 2 -> 255.dp; else -> 210.dp }) * zoom
     val h = (when (orient) { 0 -> 205.dp; 2 -> 115.dp; else -> 125.dp }) * zoom
+    val lensLabel = remember(camIdx) { cam.getCurrentCameraLabel().substringBefore(" ") }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0E131F), Color(0xFF03050A))))) {
         if (camOn && left) {
@@ -95,20 +96,16 @@ fun VisionEyeViewport(
             }, modifier = Modifier.fillMaxSize())
         }
 
-        // Main 3D Curved App Window + Side Floating Controls (Like Screenshot 1 & 2)
         Row(
             Modifier.align(Alignment.Center)
                 .offset { IntOffset((yaw + eyeShift).roundToInt(), pitch.roundToInt()) }
                 .graphicsLayer { rotationY = (yaw * 0.045f).coerceIn(-28f, 28f); rotationX = (-pitch * 0.045f).coerceIn(-22f, 22f) },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Left +, - Zoom Controls
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MiniGlassBtn(Icons.Rounded.Add, onZoomIn)
                 MiniGlassBtn(Icons.Rounded.Remove, onZoomOut)
             }
-
-            // Center VirtualDisplay Window
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(w, h).clip(RoundedCornerShape(20.dp)).background(Color(0xE6111827)).border(1.5.dp, Color(0x66FFFFFF), RoundedCornerShape(20.dp))) {
                     if (left) {
@@ -119,9 +116,7 @@ fun VisionEyeViewport(
                                         shizuku.setupDisplay(s.surface, orient)
                                         activePkg?.let { shizuku.launchAppOnVirtualDisplay(it) }
                                     }
-                                    override fun surfaceChanged(s: android.view.SurfaceHolder, f: Int, w2: Int, h2: Int) {
-                                        shizuku.setupDisplay(s.surface, orient)
-                                    }
+                                    override fun surfaceChanged(s: android.view.SurfaceHolder, f: Int, w2: Int, h2: Int) { shizuku.setupDisplay(s.surface, orient) }
                                     override fun surfaceDestroyed(s: android.view.SurfaceHolder) {}
                                 })
                             }
@@ -132,22 +127,18 @@ fun VisionEyeViewport(
                         }
                     }
                 }
-                // Bottom Window Bar (Close, Rotate Portrait/Landscape, Drag Handle)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     MiniGlassBtn(Icons.Rounded.Close) { onSelectApp("") }
                     Box(Modifier.width(54.dp).height(4.dp).clip(CircleShape).background(Color(0xB3FFFFFF)))
                     MiniGlassBtn(Icons.Rounded.ScreenRotation, onOrient)
                 }
             }
-
-            // Right Scroll Up/Down Arrows
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MiniGlassBtn(Icons.Rounded.KeyboardArrowUp) {}
                 MiniGlassBtn(Icons.Rounded.KeyboardArrowDown) {}
             }
         }
 
-        // Overlay 1: "Phone Apps" Floating Glass Grid (Like Screenshot 3)
         if (overlay == 1) {
             Column(
                 Modifier.align(Alignment.Center).size(240.dp, 165.dp).clip(RoundedCornerShape(24.dp))
@@ -168,7 +159,6 @@ fun VisionEyeViewport(
             }
         }
 
-        // Overlay 2: "More" Floating Control Grid (Like Screenshot 4)
         if (overlay == 2) {
             Column(
                 Modifier.align(Alignment.Center).size(240.dp, 155.dp).clip(RoundedCornerShape(24.dp))
@@ -181,7 +171,7 @@ fun VisionEyeViewport(
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                     MoreTile(if (camOn) "Cam ON" else "Cam OFF", Icons.Rounded.Videocam, camOn, onCam)
-                    MoreTile(if (wide) "0.5x Wide" else "1x Main", Icons.Rounded.ZoomOutMap, wide, onWide)
+                    MoreTile(lensLabel, Icons.Rounded.Cameraswitch, true, onCycleCam)
                     MoreTile("Rotate", Icons.Rounded.ScreenRotation, true, onOrient)
                 }
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
@@ -192,10 +182,8 @@ fun VisionEyeViewport(
             }
         }
 
-        // Center Gaze Dot
         Box(Modifier.align(Alignment.Center).size(5.dp).clip(CircleShape).background(Color(0xCC38BDF8)))
 
-        // Bottom Curved Dock (Like Screenshot 3 & 4)
         if (dock) {
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(RoundedCornerShape(20.dp))
