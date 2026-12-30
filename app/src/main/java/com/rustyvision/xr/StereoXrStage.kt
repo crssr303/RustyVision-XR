@@ -1,7 +1,6 @@
 package com.rustyvision.xr
 
 import android.content.Context
-import android.graphics.*
 import android.hardware.*
 import android.view.*
 import androidx.compose.foundation.*
@@ -37,7 +36,6 @@ fun StereoXrStage(
     var activeAppPkg by remember { mutableStateOf(initialPkg) }
     val apps = remember { shizuku.getLaunchableApps() }
 
-    // Full 360-degree Spatial Head Tracking (windows stay in room when you turn your head!)
     DisposableEffect(Unit) {
         val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val gyro = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
@@ -46,7 +44,6 @@ fun StereoXrStage(
             override fun onSensorChanged(e: SensorEvent) {
                 if (last != 0L) {
                     val dt = (e.timestamp - last) * 1e-9f
-                    // In landscape, values[0] is head turn left/right, values[1] is look up/down
                     yaw = (yaw + e.values[0] * dt * 420f).coerceIn(-3500f, 3500f)
                     pitch = (pitch + e.values[1] * dt * 420f).coerceIn(-1800f, 1800f)
                 }
@@ -55,7 +52,11 @@ fun StereoXrStage(
             override fun onAccuracyChanged(s: Sensor?, a: Int) {}
         }
         gyro?.let { sm.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) }
-        onDispose { sm.unregisterListener(listener) }
+        onDispose {
+            sm.unregisterListener(listener)
+            cam.stopCameraInternal()
+            shizuku.release()
+        }
     }
 
     val shift = (ipdMm - 62f) * 1.5f
@@ -88,28 +89,27 @@ fun VisionEyeViewport(
     val lensLabel = remember(camIdx) { cam.getCurrentCameraLabel().substringBefore(" ") }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0E131F), Color(0xFF03050A))))) {
-        // 1. Upright Camera Passthrough (Rotated -90 deg for landscape headset)
         if (camOn && left) {
             AndroidView(factory = { c ->
                 TextureView(c).apply {
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                            val m = android.graphics.Matrix()
-
-                            m.postRotate(-90f, width / 2f, height / 2f)
-                            m.postScale(height.toFloat() / width, width.toFloat() / height, width / 2f, height / 2f)
-                            setTransform(m)
+                            if (width > 0 && height > 0) {
+                                val m = android.graphics.Matrix()
+                                m.postRotate(-90f, width / 2f, height / 2f)
+                                m.postScale(height.toFloat() / width, width.toFloat() / height, width / 2f, height / 2f)
+                                setTransform(m)
+                            }
                             cam.startCamera(Surface(st))
                         }
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w2: Int, h2: Int) {}
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { cam.stopCameraInternal(); return true }
                         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                     }
                 }
             }, modifier = Modifier.fillMaxSize())
         }
 
-        // 2. 3D Anchored Floating App Window (Moves out of view when you turn your head!)
         Row(
             Modifier.align(Alignment.Center)
                 .offset { IntOffset((yaw + eyeShift).roundToInt(), pitch.roundToInt()) }
@@ -130,9 +130,7 @@ fun VisionEyeViewport(
                                         shizuku.setupDisplay(Surface(st), orient)
                                         activePkg?.let { if (it.isNotEmpty()) shizuku.launchAppOnVirtualDisplay(it) }
                                     }
-                                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w2: Int, h2: Int) {
-                                        shizuku.setupDisplay(Surface(st), orient)
-                                    }
+                                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w2: Int, h2: Int) { shizuku.setupDisplay(Surface(st), orient) }
                                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
                                     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                                 }
@@ -155,8 +153,6 @@ fun VisionEyeViewport(
                 MiniGlassBtn(Icons.Rounded.KeyboardArrowDown) {}
             }
         }
-
-        // 3. 3D Anchored Bottom Curved Dock (Stays down in space—look down to see it!)
         if (dock) {
             Row(
                 Modifier.align(Alignment.BottomCenter)
@@ -176,7 +172,6 @@ fun VisionEyeViewport(
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(42.dp, 8.dp).clip(CircleShape).background(Color(0x66FFFFFF)).clickable { onDock() })
         }
 
-        // 4. Floating Overlays (Phone Apps & More Controls)
         if (overlay == 1) {
             Column(
                 Modifier.align(Alignment.Center).size(240.dp, 165.dp).clip(RoundedCornerShape(24.dp))
