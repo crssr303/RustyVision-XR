@@ -94,7 +94,8 @@ fun VisionEyeViewport(
                 TextureView(c).apply {
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                            val m = Matrix()
+                            val m = android.graphics.Matrix()
+
                             m.postRotate(-90f, width / 2f, height / 2f)
                             m.postScale(height.toFloat() / width, width.toFloat() / height, width / 2f, height / 2f)
                             setTransform(m)
